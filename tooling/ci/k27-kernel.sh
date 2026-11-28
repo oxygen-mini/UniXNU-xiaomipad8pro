@@ -181,25 +181,24 @@ EOF_PL
   fi
   [ ${#payloads[@]} -gt 0 ] || { echo "no KDK payload found in $KDK_DMG (looked under $pkgx)" >&2; exit 1; }
   echo "payloads: ${payloads[*]}"
-  # Diagnose once: what the expanded payloads actually contain (their top levels and where headers live).
-  for p in "${payloads[@]}"; do
-    echo "  --- $p"
-    find "$p" -maxdepth 2 -mindepth 1 -type d 2>/dev/null | sed "s|$p|    |" | head -12
-    echo "    headers: $(find "$p" -name '*.h' 2>/dev/null | wc -l) ; Kernel.framework: $(find "$p" -type d -name 'Kernel.framework' 2>/dev/null | head -1)"
-  done
   mkdir -p "$K"
-  # headers and the kernel-support headers only: no kernels, no libraries are kept (nothing Apple-built is linked into ours)
-  # A payload need not have both trees (KDK_SDK.pkg has System/ only): copy the ones that exist, from every payload.
-  local src any=0
+  # A payload's headers live under its root or one level down ("Payload/"): the KDK's own payload expands
+  # to <pkg>/Payload/System/..., KDK_SDK.pkg's to <pkg>/System/... ¡ª accept either. Copy .h/.modulemap/.plist
+  # from whatever System/ and usr/ exist; the kit has no Kernel.framework, its headers are in KernelSupport.
+  local root any=0 src=()
   for p in "${payloads[@]}"; do
-    src=()
-    [ -d "$p/System" ] && src+=("$p/System")
-    [ -d "$p/usr" ] && src+=("$p/usr")
-    [ ${#src[@]} -gt 0 ] || continue
-    rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "${src[@]}" "$K/" || exit 1
-    any=1
+    for root in "$p" "$p/Payload"; do
+      src=()
+      [ -d "$root/System" ] && src+=("$root/System")
+      [ -d "$root/usr" ] && src+=("$root/usr")
+      [ ${#src[@]} -gt 0 ] || continue
+      echo "  headers from $root (${src[*]})"
+      rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "${src[@]}" "$K/" || exit 1
+      any=1
+    done
   done
-  [ "$any" = 1 ] || { echo "no header trees in any KDK payload (${payloads[*]})" >&2; exit 1; }
+  [ "$any" = 1 ] || { echo "no System/ or usr/ under any KDK payload (${payloads[*]})" >&2; exit 1; }
+  echo "  header files: $(find "$K" -name '*.h' | wc -l)"
   find "$K" -iname '*Tightbeam*' -prune -exec rm -rf {} +
   rm -rf "$pkgx"
 }
