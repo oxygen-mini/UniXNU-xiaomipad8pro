@@ -178,7 +178,12 @@ EOF_PKGS
   [ -n "$payload" ] || { echo "no KDK payload found in $KDK_DMG (looked under $pkgx)" >&2; exit 1; }
   mkdir -p "$K"
   # headers and the kernel-support headers only: no kernels, no libraries are kept (nothing Apple-built is linked into ours)
-  rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "$payload/System" "$payload/usr" "$K/"
+  # A payload need not have both trees (KDK_SDK.pkg has System/ only): copy the ones that exist.
+  local src=()
+  [ -d "$payload/System" ] && src+=("$payload/System")
+  [ -d "$payload/usr" ] && src+=("$payload/usr")
+  [ ${#src[@]} -gt 0 ] || { echo "KDK payload $payload has neither System nor usr" >&2; exit 1; }
+  rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "${src[@]}" "$K/"
   find "$K" -iname '*Tightbeam*' -prune -exec rm -rf {} +
   rm -rf "$pkgx"
 }
