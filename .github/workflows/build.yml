@@ -106,6 +106,7 @@ jobs:
           fi
           ls -la
       - name: Manifest
+        if: always()
         run: |
           cd "$OUT"
           shasum -a 256 kernel-k27-native.macho kernel-k273-native.macho piano-kexts.tar.gz > SHA256SUMS
@@ -113,6 +114,7 @@ jobs:
             echo "xnu source $(git -C "$WORK/k27-tree/out/k27/xnu" rev-parse 'HEAD^{tree}')"; xcodebuild -version | tr '\n' ' '; echo; } > BUILD-INFO.txt
           cat SHA256SUMS BUILD-INFO.txt
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: kernel-kexts
           path: |
