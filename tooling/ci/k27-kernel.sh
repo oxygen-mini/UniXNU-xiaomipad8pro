@@ -181,6 +181,12 @@ EOF_PL
   fi
   [ ${#payloads[@]} -gt 0 ] || { echo "no KDK payload found in $KDK_DMG (looked under $pkgx)" >&2; exit 1; }
   echo "payloads: ${payloads[*]}"
+  # Diagnose once: what the expanded payloads actually contain (their top levels and where headers live).
+  for p in "${payloads[@]}"; do
+    echo "  --- $p"
+    find "$p" -maxdepth 2 -mindepth 1 -type d 2>/dev/null | sed "s|$p|    |" | head -12
+    echo "    headers: $(find "$p" -name '*.h' 2>/dev/null | wc -l) ; Kernel.framework: $(find "$p" -type d -name 'Kernel.framework' 2>/dev/null | head -1)"
+  done
   mkdir -p "$K"
   # headers and the kernel-support headers only: no kernels, no libraries are kept (nothing Apple-built is linked into ours)
   # A payload need not have both trees (KDK_SDK.pkg has System/ only): copy the ones that exist, from every payload.
