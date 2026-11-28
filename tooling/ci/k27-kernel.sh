@@ -143,9 +143,16 @@ stage_kdk() {
   local mnt=$WORK/kdk-mnt pkgx=$WORK/kdk-pkg
   mkdir -p "$mnt"; hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mnt" "$KDK_DMG"
   trap 'hdiutil detach -quiet "$mnt" || true' RETURN
-  rm -rf "$pkgx"; pkgutil --expand-full "$mnt"/*.pkg "$pkgx"
+  # The .pkg is not necessarily at the mount root: the third-party archives wrap it (e.g. 26A434's
+  # "Kernel Debug Kit/KernelDebugKit.pkg"). Take every .pkg anywhere on the volume.
+  local pkgs; mapfile -t pkgs < <(find "$mnt" -maxdepth 3 -name '*.pkg' -type f | sort)
+  [ ${#pkgs[@]} -gt 0 ] || { echo "no .pkg in $KDK_DMG: $(find "$mnt" -maxdepth 2 | head -20 | tr '\n' ' ')" >&2; exit 1; }
+  rm -rf "$pkgx"; mkdir -p "$pkgx"
+  local q i=0
+  for q in "${pkgs[@]}"; do pkgutil --expand-full "$q" "$pkgx/$i"; i=$((i+1)); done
   local payload; payload=$(find "$pkgx" -type d -path '*Payload/Library/Developer/KDKs/*.kdk' | head -1)
-  [ -n "$payload" ] || { echo "no KDK payload in $KDK_DMG" >&2; exit 1; }
+  [ -n "$payload" ] || payload=$(find "$pkgx" -type d -name '*.kdk' | head -1)
+  [ -n "$payload" ] || { echo "no KDK payload in $KDK_DMG (expanded: $(find "$pkgx" -maxdepth 4 -type d | head -20 | tr '\n' ' '))" >&2; exit 1; }
   mkdir -p "$K"
   # headers and the kernel-support headers only: no kernels, no libraries are kept (nothing Apple-built is linked into ours)
   rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "$payload/System" "$payload/usr" "$K/"
