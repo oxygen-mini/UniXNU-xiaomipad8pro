@@ -145,11 +145,17 @@ stage_kdk() {
   trap 'hdiutil detach -quiet "$mnt" || true' RETURN
   # The .pkg is not necessarily at the mount root: the third-party archives wrap it (e.g. 26A434's
   # "Kernel Debug Kit/KernelDebugKit.pkg"). Take every .pkg anywhere on the volume.
-  local pkgs; mapfile -t pkgs < <(find "$mnt" -maxdepth 3 -name '*.pkg' -type f | sort)
-  [ ${#pkgs[@]} -gt 0 ] || { echo "no .pkg in $KDK_DMG: $(find "$mnt" -maxdepth 2 | head -20 | tr '\n' ' ')" >&2; exit 1; }
+  # bash 3.2 (the macOS default) has no mapfile: collect the list with a plain read loop.
   rm -rf "$pkgx"; mkdir -p "$pkgx"
   local q i=0
-  for q in "${pkgs[@]}"; do pkgutil --expand-full "$q" "$pkgx/$i"; i=$((i+1)); done
+  while IFS= read -r q; do
+    [ -n "$q" ] || continue
+    pkgutil --expand-full "$q" "$pkgx/$i" || { echo "pkgutil failed on $q" >&2; exit 1; }
+    i=$((i+1))
+  done <<EOF_PKGS
+$(find "$mnt" -maxdepth 3 -name '*.pkg' -type f | sort)
+EOF_PKGS
+  [ "$i" -gt 0 ] || { echo "no .pkg in $KDK_DMG: $(find "$mnt" -maxdepth 2 | tr '\n' ' ')" >&2; exit 1; }
   local payload; payload=$(find "$pkgx" -type d -path '*Payload/Library/Developer/KDKs/*.kdk' | head -1)
   [ -n "$payload" ] || payload=$(find "$pkgx" -type d -name '*.kdk' | head -1)
   [ -n "$payload" ] || { echo "no KDK payload in $KDK_DMG (expanded: $(find "$pkgx" -maxdepth 4 -type d | head -20 | tr '\n' ' '))" >&2; exit 1; }
