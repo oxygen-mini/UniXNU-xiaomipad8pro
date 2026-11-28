@@ -143,14 +143,23 @@ stage_kdk() {
   local mnt=$WORK/kdk-mnt pkgx=$WORK/kdk-pkg
   mkdir -p "$mnt"; hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mnt" "$KDK_DMG"
   trap 'hdiutil detach -quiet "$mnt" || true' RETURN
-  # The .pkg is not necessarily at the mount root: the third-party archives wrap it (e.g. 26A434's
-  # "Kernel Debug Kit/KernelDebugKit.pkg"). Take every .pkg anywhere on the volume.
-  # bash 3.2 (the macOS default) has no mapfile: collect the list with a plain read loop.
-  rm -rf "$pkgx"; mkdir -p "$pkgx"
+  # The archives nest: the .dmg holds "Kernel Debug Kit/KernelDebugKit.pkg" (a distribution-style
+  # package) whose members are themselves packages (KDK.pkg, KDK_SDK.pkg). `pkgutil --expand-full` on the
+  # outer one only yields its Resources, so expand repeatedly until a Payload-bearing package shows up.
+  rm -rf "$pkgx"; mkdir -p "$pkgx/work"
+  expand_all() {   # expand_all PKG DEST: expand, then recurse into any .pkg it leaves behind
+    pkgutil --expand-full "$1" "$2" || { echo "pkgutil failed on $1" >&2; return 1; }
+    local inner n=0
+    for inner in "$2"/*.pkg; do
+      [ -e "$inner" ] || continue
+      expand_all "$inner" "$2/expanded-$n" || return 1
+      n=$((n+1))
+    done
+  }
   local q i=0
   while IFS= read -r q; do
     [ -n "$q" ] || continue
-    pkgutil --expand-full "$q" "$pkgx/$i" || { echo "pkgutil failed on $q" >&2; exit 1; }
+    expand_all "$q" "$pkgx/work/$i" || exit 1
     i=$((i+1))
   done <<EOF_PKGS
 $(find "$mnt" -maxdepth 3 -name '*.pkg' -type f | sort)
@@ -158,7 +167,12 @@ EOF_PKGS
   [ "$i" -gt 0 ] || { echo "no .pkg in $KDK_DMG: $(find "$mnt" -maxdepth 2 | tr '\n' ' ')" >&2; exit 1; }
   local payload; payload=$(find "$pkgx" -type d -path '*Payload/Library/Developer/KDKs/*.kdk' | head -1)
   [ -n "$payload" ] || payload=$(find "$pkgx" -type d -name '*.kdk' | head -1)
-  [ -n "$payload" ] || { echo "no KDK payload in $KDK_DMG (expanded: $(find "$pkgx" -maxdepth 4 -type d | head -20 | tr '\n' ' '))" >&2; exit 1; }
+  if [ -z "$payload" ]; then
+    # KDK.pkg expanded in place leaves <dir>/Payload; its System/ and usr/ are what the earlier patterns
+    # would have pointed at one level up (the .kdk bundle).
+    payload=$(find "$pkgx" -maxdepth 5 -type d -name Payload | head -1)
+    [ -n "$payload" ] || { echo "no KDK payload in $KDK_DMG" >&2; exit 1; }
+  fi
   mkdir -p "$K"
   # headers and the kernel-support headers only: no kernels, no libraries are kept (nothing Apple-built is linked into ours)
   rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "$payload/System" "$payload/usr" "$K/"
