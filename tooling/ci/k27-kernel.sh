@@ -124,6 +124,18 @@ PY
     GCC_TREAT_WARNINGS_AS_ERRORS=NO OBJROOT="$WORK/build/firehose/obj" SYMROOT="$WORK/build/firehose/sym" DSTROOT="$FR" \
     FAKEROOT_DIR="$FR" XNU_SRC="$M/out/k27/xnu" > "$WORK/firehose.log" 2>&1 || { tail -30 "$WORK/firehose.log"; exit 1; }
   [ -f "$FR/usr/local/lib/kernel/liblibfirehose_kernel.a" ] && cp "$FR/usr/local/lib/kernel/liblibfirehose_kernel.a" "$FR/usr/local/lib/kernel/libfirehose_kernel.a"
+  # storage-abi/include: the native kexts include <IOKit/X.h> and <IOKit/storage/X.h>, which the vendor tree keeps as a
+  # prebuilt directory the public sources do not carry. Rebuild the layout from the xnu source: its iokit/IOKitUser holds
+  # the user-space IOKit headers flat (IOBlockStorageDevice.h belongs under IOKit/storage/), plus libkern and bsd/sys.
+  local A=$X/storage-abi/include T=$M/out/k27/xnu
+  mkdir -p "$A/IOKit/storage" "$A/libkern" "$A/os"
+  for f in "$T"/iokit/IOKitUser/*.h; do
+    b=$(basename "$f")
+    case "$b" in IOBlockStorageDevice.h) cp "$f" "$A/IOKit/storage/$b" ;; *) cp "$f" "$A/IOKit/$b" ;; esac
+  done
+  cp "$T"/libkern/*.h "$A/libkern/" 2>/dev/null || true
+  cp "$T"/bsd/sys/*.h "$A/os/" 2>/dev/null || true
+  echo "storage-abi/include: $(find "$A" -name '*.h' | wc -l) headers"
   lipo -info "$FR/usr/local/lib/kernel/libfirehose_kernel.a"
   shasum -a 256 "$FR/usr/local/lib/kernel/libfirehose_kernel.a"
 }
@@ -199,6 +211,10 @@ EOF_PL
   done
   [ "$any" = 1 ] || { echo "no System/ or usr/ under any KDK payload (${payloads[*]})" >&2; exit 1; }
   echo "  header files: $(find "$K" -name '*.h' | wc -l)"
+  # The kext build includes <IOKit/storage/IOBlockStorageDevice.h>, which lives in the SDK's Kernel.framework.
+  # Show where it landed (or that it is absent) so a missing include fails with the layout, not a bare error.
+  local probe; probe=$(find "$K" -name 'IOBlockStorageDevice.h' | head -1)
+  echo "  IOBlockStorageDevice.h: ${probe:-ABSENT}; Kernel.framework dirs: $(find "$K" -type d -name 'Kernel.framework' | head -1)"
   find "$K" -iname '*Tightbeam*' -prune -exec rm -rf {} +
   rm -rf "$pkgx"
 }
