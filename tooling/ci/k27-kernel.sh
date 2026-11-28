@@ -147,32 +147,35 @@ stage_kdk() {
   # package) whose members are themselves packages (KDK.pkg, KDK_SDK.pkg). `pkgutil --expand-full` on the
   # outer one only yields its Resources, so expand repeatedly until a Payload-bearing package shows up.
   rm -rf "$pkgx"; mkdir -p "$pkgx/work"
-  expand_all() {   # expand_all PKG DEST: expand, then recurse into any .pkg it leaves behind
+  # `pkgutil --expand-full` already expands nested packages in place, so one pass on the outer package is
+  # enough; recursing into what it produced fails ("Could not open product archive: .../KDK_SDK.pkg", which is
+  # by then a directory). Only real package files are expanded, and only one level deep.
+  expand_top() {   # expand_top PKG DEST
     pkgutil --expand-full "$1" "$2" || { echo "pkgutil failed on $1" >&2; return 1; }
-    local inner n=0
-    for inner in "$2"/*.pkg; do
-      [ -e "$inner" ] || continue
-      expand_all "$inner" "$2/expanded-$n" || return 1
-      n=$((n+1))
-    done
   }
   local q i=0
   while IFS= read -r q; do
     [ -n "$q" ] || continue
-    expand_all "$q" "$pkgx/work/$i" || exit 1
+    expand_top "$q" "$pkgx/work/$i" || exit 1
     i=$((i+1))
   done <<EOF_PKGS
 $(find "$mnt" -maxdepth 3 -name '*.pkg' -type f | sort)
 EOF_PKGS
   [ "$i" -gt 0 ] || { echo "no .pkg in $KDK_DMG: $(find "$mnt" -maxdepth 2 | tr '\n' ' ')" >&2; exit 1; }
-  local payload; payload=$(find "$pkgx" -type d -path '*Payload/Library/Developer/KDKs/*.kdk' | head -1)
-  [ -n "$payload" ] || payload=$(find "$pkgx" -type d -name '*.kdk' | head -1)
+  # --expand-full leaves each package's contents under <pkg>/Payload as a DIRECTORY when it is a pbzx/gzip
+  # payload it can unpack; find the .kdk bundle if it is unpacked, else point at Payload and unpack below.
+  local payload
+  payload=$(find "$pkgx" -type d -path '*Payload/Library/Developer/KDKs/*.kdk' 2>/dev/null | head -1)
+  [ -n "$payload" ] || payload=$(find "$pkgx" -type d -name '*.kdk' 2>/dev/null | head -1)
   if [ -z "$payload" ]; then
-    # KDK.pkg expanded in place leaves <dir>/Payload; its System/ and usr/ are what the earlier patterns
-    # would have pointed at one level up (the .kdk bundle).
-    payload=$(find "$pkgx" -maxdepth 5 -type d -name Payload | head -1)
-    [ -n "$payload" ] || { echo "no KDK payload in $KDK_DMG" >&2; exit 1; }
+    local raw; raw=$(find "$pkgx" -maxdepth 6 \( -type d -o -type f \) -name Payload 2>/dev/null | head -1)
+    [ -n "$raw" ] || { echo "no KDK payload in $KDK_DMG" >&2; exit 1; }
+    # --expand-full unpacks pbzx payloads itself, so by now Payload is normally a directory holding the
+    # .kdk bundle. If it is still a file we cannot unpack it here; say so with the layout.
+    [ -d "$raw" ] || { echo "KDK payload is still packed ($raw): --expand-full did not unpack it; layout: $(find "$pkgx" -maxdepth 3 -type d | tr '\n' ' ')" >&2; exit 1; }
+    payload=$(dirname "$raw")
   fi
+  [ -n "$payload" ] || { echo "no KDK payload found in $KDK_DMG (looked under $pkgx)" >&2; exit 1; }
   mkdir -p "$K"
   # headers and the kernel-support headers only: no kernels, no libraries are kept (nothing Apple-built is linked into ours)
   rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "$payload/System" "$payload/usr" "$K/"
