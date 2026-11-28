@@ -164,26 +164,36 @@ EOF_PKGS
   [ "$i" -gt 0 ] || { echo "no .pkg in $KDK_DMG: $(find "$mnt" -maxdepth 2 | tr '\n' ' ')" >&2; exit 1; }
   # --expand-full leaves each package's contents under <pkg>/Payload as a DIRECTORY when it is a pbzx/gzip
   # payload it can unpack; find the .kdk bundle if it is unpacked, else point at Payload and unpack below.
-  local payload
-  payload=$(find "$pkgx" -type d -path '*Payload/Library/Developer/KDKs/*.kdk' 2>/dev/null | head -1)
-  [ -n "$payload" ] || payload=$(find "$pkgx" -type d -name '*.kdk' 2>/dev/null | head -1)
-  if [ -z "$payload" ]; then
-    local raw; raw=$(find "$pkgx" -maxdepth 6 \( -type d -o -type f \) -name Payload 2>/dev/null | head -1)
-    [ -n "$raw" ] || { echo "no KDK payload in $KDK_DMG" >&2; exit 1; }
-    # --expand-full unpacks pbzx payloads itself, so by now Payload is normally a directory holding the
-    # .kdk bundle. If it is still a file we cannot unpack it here; say so with the layout.
-    [ -d "$raw" ] || { echo "KDK payload is still packed ($raw): --expand-full did not unpack it; layout: $(find "$pkgx" -maxdepth 3 -type d | tr '\n' ' ')" >&2; exit 1; }
-    payload=$(dirname "$raw")
+  # --expand-full leaves each package's contents under <pkg>/Payload, unpacked. Collect every candidate: the
+  # kit proper (KDK.pkg) and its SDK (KDK_SDK.pkg) both carry Kernel.framework headers, and taking only the
+  # first would drop whichever came second in the find order.
+  local payloads=() p
+  while IFS= read -r p; do [ -n "$p" ] && payloads+=("$p"); done <<EOF_PAYLOADS
+$(find "$pkgx" -type d -path '*Payload/Library/Developer/KDKs/*.kdk' 2>/dev/null; find "$pkgx" -type d -name '*.kdk' 2>/dev/null)
+EOF_PAYLOADS
+  if [ ${#payloads[@]} -eq 0 ]; then
+    while IFS= read -r p; do
+      [ -d "$p" ] || { echo "KDK payload is still packed ($p)" >&2; exit 1; }
+      payloads+=("$(dirname "$p")")
+    done <<EOF_PL
+$(find "$pkgx" -maxdepth 6 -type d -name Payload 2>/dev/null)
+EOF_PL
   fi
-  [ -n "$payload" ] || { echo "no KDK payload found in $KDK_DMG (looked under $pkgx)" >&2; exit 1; }
+  [ ${#payloads[@]} -gt 0 ] || { echo "no KDK payload found in $KDK_DMG (looked under $pkgx)" >&2; exit 1; }
+  echo "payloads: ${payloads[*]}"
   mkdir -p "$K"
   # headers and the kernel-support headers only: no kernels, no libraries are kept (nothing Apple-built is linked into ours)
-  # A payload need not have both trees (KDK_SDK.pkg has System/ only): copy the ones that exist.
-  local src=()
-  [ -d "$payload/System" ] && src+=("$payload/System")
-  [ -d "$payload/usr" ] && src+=("$payload/usr")
-  [ ${#src[@]} -gt 0 ] || { echo "KDK payload $payload has neither System nor usr" >&2; exit 1; }
-  rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "${src[@]}" "$K/"
+  # A payload need not have both trees (KDK_SDK.pkg has System/ only): copy the ones that exist, from every payload.
+  local src any=0
+  for p in "${payloads[@]}"; do
+    src=()
+    [ -d "$p/System" ] && src+=("$p/System")
+    [ -d "$p/usr" ] && src+=("$p/usr")
+    [ ${#src[@]} -gt 0 ] || continue
+    rsync -a --include='*/' --include='*.h' --include='*.modulemap' --include='*.plist' --exclude='*' "${src[@]}" "$K/" || exit 1
+    any=1
+  done
+  [ "$any" = 1 ] || { echo "no header trees in any KDK payload (${payloads[*]})" >&2; exit 1; }
   find "$K" -iname '*Tightbeam*' -prune -exec rm -rf {} +
   rm -rf "$pkgx"
 }
