@@ -125,3 +125,4 @@ jobs:
       - name: Remove the KDK copy and every leftover input
         if: always()
         run: rm -rf "$RUNNER_TEMP/kdk.dmg" "$WORK/k27-tree/out/k27/kdk-notb" "$RUNNER_TEMP"/piano-kc.* "$WORK/kdk-mnt" "$WORK/kdk-pkg"
+
