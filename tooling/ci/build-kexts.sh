@@ -12,6 +12,12 @@ set -euo pipefail
 D=$(cd "$(dirname "$0")/../.." && pwd); cd "$D"
 WORK=${WORK:-$PWD/out/ci}; OUT=${OUT:-$WORK/out}; M=${K27_DIR:-$WORK/k27-tree}; TOP=${K27_TREE_TOP:-0066}
 [ -f "$M/out/k27/kernel-k27-$TOP-native.macho" ] || { echo "no $M/out/k27/kernel-k27-$TOP-native.macho: tooling/ci/k27-kernel.sh first" >&2; exit 1; }
+# NativeUfs includes <Sm8750Platform/GccUfs.h>, which build-native-ufs.sh finds at
+# $UNIXNU_RESEARCH/UniXNU-sm8750-common/kits/Sm8750Platform. Say so here rather than at the compile.
+R=${UNIXNU_RESEARCH:-$HOME/Downloads/XiaomiPad8Pro-Ubuntu/unixnu-research}
+[ -d "$R/UniXNU-sm8750-common/kits/Sm8750Platform" ] || {
+  echo "no $R/UniXNU-sm8750-common/kits/Sm8750Platform: set UNIXNU_RESEARCH to a checkout of UniXNU-sm8750-common (scripts/fetch-pins.py --only UniXNU-sm8750-common)" >&2; exit 1; }
+export UNIXNU_RESEARCH=$R
 mkdir -p "$OUT" out/k27 out/k273
 export WORK OUT M TOP
 bash tooling/ci/with-kernelcache.sh bash -c '

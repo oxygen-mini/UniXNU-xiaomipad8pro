@@ -85,6 +85,12 @@ jobs:
           { echo "WORK=$RUNNER_TEMP/ci"; echo "OUT=$RUNNER_TEMP/ci/out"; } >> "$GITHUB_ENV"
       - name: Host tools
         run: brew install gnu-sed 2>&1 | tail -1
+      # The SoC layer (sm8750.dtsi, and kits/Sm8750Platform which NativeUfs includes as <Sm8750Platform/GccUfs.h>).
+      # build-native-ufs.sh finds it through UNIXNU_RESEARCH; without it the kexts stage dies on that include.
+      - name: SoC checkout (UniXNU-sm8750-common)
+        env:
+          UNIXNU_RESEARCH: ${{ runner.temp }}/unixnu-research
+        run: python3 scripts/fetch-pins.py --only UniXNU-sm8750-common
       - name: k27 tree, xnu source, ld-classic
         run: bash tooling/ci/k27-kernel.sh tree xnu ld
       - name: KDK headers
@@ -105,6 +111,9 @@ jobs:
       - name: Kernel recipes for an offline kext build
         run: bash tooling/ci/export-kext-recipes.sh
       - name: Kexts (the kernelcache member only, deleted afterwards)
+        env:
+          # build-native-ufs.sh and build-native-ram-block.sh resolve kits/Sm8750Platform through UNIXNU_RESEARCH.
+          UNIXNU_RESEARCH: ${{ runner.temp }}/unixnu-research
         run: bash tooling/ci/build-kexts.sh
       - name: Nothing of Apple's in the outputs
         run: |
