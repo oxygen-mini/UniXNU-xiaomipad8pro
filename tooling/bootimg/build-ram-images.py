@@ -407,11 +407,21 @@ def payload(stage, image, label, size_mib):
     os.environ['SOURCE_DATE_EPOCH'] = str(EPOCH)
     for path in [stage, *stage.rglob('*')]:
         os.utime(path, (EPOCH, EPOCH))
-    write_volume(stage, image, label, size_mib)
+    if size_mib < 64:
+        # The pinned shared helper forces FAT32. At 8 MiB its cluster count
+        # instead describes FAT12/16, so EFI FatDxe refuses it even though
+        # mtools lists its files. Let mformat select the small-volume format.
+        env = dict(os.environ, MTOOLS_SKIP_CHECK='1', TZ='UTC')
+        subprocess.run(['mformat', '-C', '-T', str(size_mib * 2048), '-v', label,
+                        '-N', '53484e47', '-i', str(image), '::'], check=True, env=env)
+        for child in sorted(stage.iterdir()):
+            subprocess.run(['mcopy', '-i', str(image), '-s', '-Q', '-m', str(child), '::/'], check=True, env=env)
+    else:
+        write_volume(stage, image, label, size_mib)
 
 
 def menu_actions():
-    return ('[[entry]]\nid = "reset"\ntitle = "Restart (back to Ubuntu)"\ntype = "action"\naction = "reset"\n'
+    return ('[[entry]]\nid = "reset"\ntitle = "Restart installed system"\ntype = "action"\naction = "reset"\n'
             '[[entry]]\nid = "shutdown"\ntitle = "Power off"\ntype = "action"\naction = "shutdown"\n'
             '[[entry]]\nid = "tools"\ntitle = "Tools"\ntype = "action"\naction = "tools"\n')
 

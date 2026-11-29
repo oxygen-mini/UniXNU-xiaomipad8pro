@@ -80,6 +80,13 @@ void waitUntilBlocked(A830Fence &fence)
     CHECK(a830HostWaiting(fence.event())==1);
 }
 
+void waitUntilSlices(A830Fence &fence,unsigned count)
+{
+    const auto deadline=Clock::now()+std::chrono::seconds(5);
+    while(a830HostTimedOutWaits(fence.event())<count && Clock::now()<deadline)std::this_thread::yield();
+    CHECK(a830HostTimedOutWaits(fence.event())>=count);
+}
+
 void basics()
 {
     Rig *rig=fresh();
@@ -161,7 +168,7 @@ void lateWithoutInterrupt()
 {
     Rig *rig=fresh();
     std::thread gpu([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        waitUntilSlices(rig->fence,1);
         __atomic_store_n(&rig->memptrs[1],3u,__ATOMIC_RELEASE);   /* no interrupt: the slice finds it */
     });
     A830WaitStats s{};
@@ -170,19 +177,22 @@ void lateWithoutInterrupt()
     EXPECT(s.late && s.slices>=1 && adreno830_status.late_wakeups==1);
 }
 
-/* No fence interrupt at all (no A830Irq, as when 332 is not attached): the waiter polls in 1 ms slices, so a fence completed
- * 5 ms after the wait began is found after several short slices, not at the end of a 16 ms one. */
+/* No fence interrupt (as when 332 is not attached): complete after three observed polling slices. Check the requested
+ * 1 ms bound directly, without assuming when the peer or the waiting thread is scheduled. */
 void pollingWithoutInterrupt()
 {
     Rig *rig=fresh(false);
+    a830HostResetWaitRequests();
     std::thread gpu([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        waitUntilSlices(rig->fence,3);
         __atomic_store_n(&rig->memptrs[1],4u,__ATOMIC_RELEASE);
     });
     A830WaitStats s{};
     EXPECT(rig->fence.waitNs(4,1000000000ull,&s)==kIOReturnSuccess);
     gpu.join();
     EXPECT(s.late && s.slices>=3 && s.blocks==s.slices && !s.woken);
+    const auto requests=a830HostWaitRequests();
+    EXPECT(requests.count==s.blocks && requests.max_ns>0 && requests.max_ns<=1000000ull);
 }
 
 void interruptedReturnsTimeout()

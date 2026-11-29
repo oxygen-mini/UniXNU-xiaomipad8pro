@@ -86,7 +86,31 @@ def mkbootimg_id(kernel, ramdisk, dtb):
     return sha.digest()
 
 
+def fat_geometry(ramdisk):
+    """EFI selects FAT type by cluster count, not the BPB's filesystem label."""
+    if len(ramdisk) < 512 or ramdisk[510:512] != b'\x55\xaa':
+        return False
+    u16 = lambda off: struct.unpack_from('<H', ramdisk, off)[0]
+    u32 = lambda off: struct.unpack_from('<I', ramdisk, off)[0]
+    sector, spc, reserved, fats, roots = u16(11), ramdisk[13], u16(14), ramdisk[16], u16(17)
+    total, fat16 = u16(19) or u32(32), u16(22)
+    fat = fat16 or u32(36)
+    if not (512 <= sector <= 4096) or sector & (sector - 1) or not spc or spc & (spc - 1):
+        return False
+    if not reserved or fats not in (1, 2) or not fat or total * sector != len(ramdisk):
+        return False
+    overhead = reserved + fats * fat + (roots * 32 + sector - 1) // sector
+    if overhead >= total:
+        return False
+    clusters = (total - overhead) // spc
+    kind = 12 if clusters < 4085 else 16 if clusters < 65525 else 32
+    return ((kind == 32) == (fat16 == 0) and bool(roots) == (kind != 32)
+            and fat * sector * 8 // kind >= clusters + 2)
+
+
 def fat_files(ramdisk):
+    if not fat_geometry(ramdisk):
+        return False, {}
     env = dict(os.environ, MTOOLS_SKIP_CHECK='1', TZ='UTC')
     with tempfile.TemporaryDirectory() as tmp:
         image = Path(tmp) / 'fat.img'
