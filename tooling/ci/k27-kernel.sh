@@ -135,7 +135,34 @@ PY
   done
   cp "$T"/libkern/*.h "$A/libkern/" 2>/dev/null || true
   cp "$T"/bsd/sys/*.h "$A/os/" 2>/dev/null || true
-  echo "storage-abi/include: $(find "$A" -name '*.h' | wc -l) headers"
+  # Several of those headers are one-line forwards into DriverKit (<DriverKit/IOBlockStorageDevice.h> and friends).
+  # DriverKit ships as its own SDK inside Xcode (DriverKit.platform), so its framework headers are already on the
+  # runner; they are NOT IIG products (IIG only turns a *.iig source into that class's user-client header). Copy the
+  # DriverKit framework headers in as they are -- our kexts and the KC builder never link the DriverKit runtime, they
+  # only need the class declarations.
+  local DSDK
+  DSDK=$(xcrun --sdk driverkit --show-sdk-path 2>/dev/null || true)
+  if [ -n "$DSDK" ] && [ -d "$DSDK/System/DriverKit/System/Library/Frameworks/DriverKit.framework/Headers" ]; then
+    mkdir -p "$A/DriverKit"
+    cp -R "$DSDK/System/DriverKit/System/Library/Frameworks/DriverKit.framework/Headers/." "$A/DriverKit/"
+    echo "storage-abi/include: DriverKit headers from $DSDK"
+  else
+    # Some KDKs carry a DriverKit.framework of their own; else say plainly what is missing.
+    local DKF
+    DKF=$(find "$M/out/k27/kdk-notb" -type d -name DriverKit.framework 2>/dev/null | head -1)
+    if [ -n "$DKF" ] && [ -d "$DKF/Headers" ]; then
+      mkdir -p "$A/DriverKit"; cp -R "$DKF/Headers/." "$A/DriverKit/"; echo "storage-abi/include: DriverKit headers from $DKF"
+    else
+      echo "storage-abi/include: NO DriverKit SDK (xcrun --sdk driverkit gave '${DSDK:-nothing}') and no DriverKit.framework in the KDK" >&2
+    fi
+  fi
+  # Every forward the kexts reach must resolve now: name the ones that do not.
+  local missing=''
+  for h in $(grep -rhoE '#include <DriverKit/[A-Za-z0-9_]+\.h>' "$A/IOKit" 2>/dev/null | sed -E 's/.*<(DriverKit\/[^>]+)>/\1/' | sort -u); do
+    [ -f "$A/$h" ] || missing="$missing $h"
+  done
+  [ -z "$missing" ] || echo "storage-abi/include: UNRESOLVED DriverKit forwards:$missing" >&2
+  echo "storage-abi/include: $(find "$A" -name '*.h' | wc -l) headers ($(find "$A/DriverKit" -name '*.h' 2>/dev/null | wc -l) DriverKit)"
   lipo -info "$FR/usr/local/lib/kernel/libfirehose_kernel.a"
   shasum -a 256 "$FR/usr/local/lib/kernel/libfirehose_kernel.a"
 }
