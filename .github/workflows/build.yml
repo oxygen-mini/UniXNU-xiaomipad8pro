@@ -40,10 +40,12 @@ jobs:
           ref: ${{ inputs.ref }}
       - name: Host tools
         run: |
-          # llvm brings lld-link, which UniXNU's EDK II build drives for CLANGPDB; without it the FD step stops at
-          # "lld-link not found on PATH (brew install llvm lld)".
-          brew install nasm mtoc acpica llvm 2>&1 | tail -3 || true
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          # lld-link comes from the LLD formula -- llvm carries clang and the LLVM tools, not the COFF linker.
+          # UniXNU's EDK II build drives it for CLANGPDB; without it the FD step stops at
+          # "lld-link not found on PATH".
+          brew install nasm mtoc acpica lld 2>&1 | tail -3 || true
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          command -v lld-link && lld-link --version
       - name: UEFI checkouts of unixnu.lock
         env:
           UNIXNU_RESEARCH: ${{ runner.temp }}/unixnu-research

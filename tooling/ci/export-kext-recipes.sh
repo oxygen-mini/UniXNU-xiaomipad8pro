@@ -34,12 +34,21 @@ for dir in storage-abi/include xnu fakeroot/usr/local/include fakeroot/System/Li
 done
 
 # What this package is for, and the exact recipe paths inside it, for the offline side to find them again.
+# The .o.json files are a CONCATENATION of JSON records (one per compile command), which is why
+# build-native-kext.py uses raw_decode and takes the first: json.loads would fail with "Extra data".
 python3 - "$S" "$OBJ" <<'PY'
 import json, sys
 from pathlib import Path
 stage, obj = Path(sys.argv[1]), sys.argv[2]
-cpp = json.loads((stage / 'obj/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json').read_text())
-c = json.loads((stage / 'obj/bsd/DEVELOPMENT/bsd_init.o.json').read_text())
+
+
+def first_record(path):
+    text = path.read_text()
+    return json.JSONDecoder().raw_decode(text)[0]
+
+
+cpp = first_record(stage / 'obj/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json')
+c = first_record(stage / 'obj/bsd/DEVELOPMENT/bsd_init.o.json')
 (stage / 'recipes.json').write_text(json.dumps({
     'built_on': obj,
     'cpp': {'record': 'obj/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json',
@@ -50,7 +59,7 @@ c = json.loads((stage / 'obj/bsd/DEVELOPMENT/bsd_init.o.json').read_text())
           'directory': c.get('directory')},
     'include_root': 'include',
 }, indent=1) + '\n')
-print('recipes.json written')
+print('recipes.json written: cpp', cpp['arguments'][0], '| c', c['arguments'][0])
 PY
 
 ( cd "$S" && find . -type f | sort > "$WORK/kext-recipes.txt" )
