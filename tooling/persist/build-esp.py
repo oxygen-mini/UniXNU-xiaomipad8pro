@@ -364,6 +364,18 @@ def charging_of(a, profile):
     return profile.get('charging') if level is None else level
 
 
+def store_place(lines, window):
+    """Where the Data store window sits, for the record: {'partition', 'first_lba'} from the build's own command line when
+    it names the window (data-store-lba), else the reference layout's two positions (a store at the end of linux_rootfs
+    below the 1 GiB reserve, before and after that partition was shrunk for the ESP)."""
+    args = [x for v in lines.values() for x in v.split() if '=' in x]
+    part, lba = common.store_args_of(args)
+    if lba is not None:
+        return {'partition': part, 'first_lba': lba, 'last_lba': lba + window - 1}
+    return {'first_lba_now': common.store_first(common.ROOTFS_LAST, window),
+            'first_lba_after': common.store_first(common.ROOTFS_NEW_LAST, window)}
+
+
 def args_of(a, profile, utc):
     ram = common.ram_images()
     base = [x for x in ram.K27_ARGS if x.split('=', 1)[0] not in DROPPED + tuple(getattr(a, 'drop_arg', None) or [])]
@@ -721,9 +733,13 @@ def main():
                          'vendor_data': 'the owner\'s own copy: never committed'} if preset else None,
         'firmware': {'dir': str(fw_dir), 'files': firmware.record(fw_pins, fw_found, fw_problems)},
         'seed': seed, 'data_store': data_store,
+        # Where the store window sits, taken from THIS build's command line rather than from the reference unit's
+        # layout: common.store_first(ROOTFS_LAST, ...) is the reference's "store at the end of linux_rootfs below the
+        # 1 GiB reserve", which is not where a linux_data store goes (this unit: data-store-lba=77032448, the first
+        # block of linux_data). data-store-part + data-store-lba name it exactly whenever the line carries the LBA;
+        # those constants stay the fallback for the linux_rootfs case they were written for.
         'store': {'window_blocks': window,
-                  'first_lba_now': common.store_first(common.ROOTFS_LAST, window),
-                  'first_lba_after': common.store_first(common.ROOTFS_NEW_LAST, window)},
+                  **store_place(lines, window)},
         'fat': {k: v for k, v in fat.items() if k not in ('files', 'problems')},
         'files': {n: ('private' if n in fw_private else h) for n, h in want.items()}, 'unixnu_toml': config,
     }
