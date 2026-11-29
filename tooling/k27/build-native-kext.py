@@ -60,6 +60,12 @@ for source in args.sources:
     command += ['-I', str(PIANO / 'package/include')]
     # The kext's name, for the shared protocols that tag their holder with it (PianoSpmi.h: the SPMI lock's owner word).
     command += [f'-DPIANO_KEXT_NAME="{args.name}"']
+    # The kernel's recipe compiles for arm64e-apple-ios, so the driver never defines __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__,
+    # and AvailabilityInternal.h only defines __MAC_OS_X_VERSION_MIN_REQUIRED from that. Every availability guard in the IOKit
+    # headers ("#if __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_10_11" around doSynchronize and friends) then evaluates false and a
+    # kext's override of such a method fails with "only virtual member functions can be marked 'override'". The driver runs inside
+    # the macOS kernel of this port, so state the macOS SDK level the headers were copied from (MacKernelSDK: 15.2).
+    command += ['-D', '__MAC_OS_X_VERSION_MIN_REQUIRED=150200']
     for define in args.defines:
         command += ['-U', define[2:]] if define.startswith('U:') else ['-D', define]
     command += ['-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-c99-designator', '-Wno-reorder-init-list',
