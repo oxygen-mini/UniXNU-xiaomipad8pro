@@ -96,10 +96,15 @@ jobs:
           dtc --version
       # The SoC layer (sm8750.dtsi, and kits/Sm8750Platform which NativeUfs includes as <Sm8750Platform/GccUfs.h>).
       # build-native-ufs.sh finds it through UNIXNU_RESEARCH; without it the kexts stage dies on that include.
-      - name: SoC checkout (UniXNU-sm8750-common)
+      # The SoC layer (sm8750.dtsi, and kits/Sm8750Platform which NativeUfs includes as <Sm8750Platform/GccUfs.h>).
+      # build-native-ufs.sh finds it through UNIXNU_RESEARCH; without it the kexts stage dies on that include.
+      # AdrenoFirmware (AdrenoHfiVotes.c/.h) is the kit PianoA830's test_a830votes needs: run-a830-host-tests.py resolves it from
+      # UNIXNU_RESEARCH at unixnu.lock's pin and otherwise tries to fetch it, so having it here makes the A830 host tests
+      # independent of the network and of a second fetch.
+      - name: SoC checkout (UniXNU-sm8750-common, AdrenoFirmware)
         env:
           UNIXNU_RESEARCH: ${{ runner.temp }}/unixnu-research
-        run: python3 scripts/fetch-pins.py --only UniXNU-sm8750-common
+        run: python3 scripts/fetch-pins.py --only UniXNU-sm8750-common,AdrenoFirmware
       # out/inputs/piano-boot.dtb: the boot DT every RAM image and boot_a carry, which gen-piano-gpu-inputs.py (PianoA830) and
       # PianoThermal's check read. It is byte-for-byte the v2 dtb section of the public Ubuntu v1.1.0 release's maintenance RAM
       # image, so it is fetched from there rather than committed. tooling/repro/boot-dtb.py checks BOTH pins (the maintenance image

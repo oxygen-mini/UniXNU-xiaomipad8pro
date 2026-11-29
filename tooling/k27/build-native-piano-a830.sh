@@ -31,7 +31,12 @@ STAMP=$( { find "$A" "$K" "$B/tests" -type f | sort | xargs shasum -a 256
          | shasum -a 256 | cut -c1-16)
 if [ "$HT" = 1 ] || { [ "$HT" = auto ] && [ "$(cat "$O/host-tests/stamp" 2>/dev/null)" != "$STAMP" ]; }; then
   python3 "$D/tooling/k27/run-a830-host-tests.py" ${PIANO_GPU_NO_FIRMWARE:+--no-firmware} --out "$O/host-tests" \
-    || { echo "Error: Adreno830 host tests failed ($O/host-tests/*.log)" >&2; exit 1; }
+    || { echo "Error: Adreno830 host tests failed ($O/host-tests/*.log):" >&2
+         for l in "$O"/host-tests/upstream.log "$O"/host-tests/macos.log "$O"/host-tests/adreno-firmware.log; do
+           [ -f "$l" ] || continue
+           echo "--- $l (last 30 lines)" >&2; tail -30 "$l" >&2
+         done
+         exit 1; }
   echo "$STAMP" > "$O/host-tests/stamp"
 fi
 SDK=${MACOS_SDK:-$(xcrun --sdk macosx --show-sdk-path)}
