@@ -23,6 +23,7 @@ struct Waiter {
     uint64_t deadline=0;
     int result=A830WaitAwakened;
     bool waiting=false,abort=false;
+    A830HostWaitRequests requests;
 };
 
 std::mutex &lock() {static std::mutex m;return m;}
@@ -65,6 +66,9 @@ uint64_t a830AbsToNs(uint64_t abs) {return abs;}
 int a830AssertWait(void *event,uint64_t deadline)
 {
     Waiter &w=self();
+    const uint64_t now=a830Now();
+    ++w.requests.count;
+    w.requests.max_ns=std::max(w.requests.max_ns,deadline>now?deadline-now:0);
     std::lock_guard<std::mutex> g(lock());
     if(w.abort) {w.abort=false;w.waiting=false;w.result=A830WaitInterrupted;return A830WaitInterrupted;}
     w.event=event;w.deadline=deadline;w.waiting=true;w.result=A830WaitWaiting;
@@ -119,6 +123,9 @@ unsigned a830HostWaiting(void *event)
     for(Waiter *w:waiters())if(w->waiting && w->event==event)++n;
     return n;
 }
+
+void a830HostResetWaitRequests() {self().requests={};}
+A830HostWaitRequests a830HostWaitRequests() {return self().requests;}
 
 /* ---- thread calls ---- */
 struct A830Call {

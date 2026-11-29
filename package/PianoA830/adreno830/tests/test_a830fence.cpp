@@ -146,10 +146,14 @@ void noMmioWhileWaiting()
     rig->memptrs[1]=1;
     const uint64_t before=rig->gpu.accessCount();
     A830WaitStats s{};
+    a830HostResetWaitRequests();
     const Clock::time_point began=Clock::now();
     EXPECT(rig->fence.waitNs(2,40000000ull,&s)==kIOReturnTimeout);
-    /* 16 ms slices up to the 40 ms deadline (a loaded host may oversleep one): every block ended by its slice */
-    EXPECT(ms(Clock::now()-began)>=40 && s.slices>=2 && s.blocks==s.slices && !s.woken);
+    /* A loaded host may oversleep the whole deadline in one block. Check the requested 16 ms bound directly, as well as
+     * the actual timeout, no wakeup, and every completed block ending by its slice. */
+    const auto requests=a830HostWaitRequests();
+    EXPECT(ms(Clock::now()-began)>=40 && s.slices>=1 && s.blocks==s.slices && !s.woken);
+    EXPECT(requests.count==s.blocks && requests.max_ns>0 && requests.max_ns<=16000000ull);
     EXPECT(rig->gpu.accessCount()==before);
 }
 

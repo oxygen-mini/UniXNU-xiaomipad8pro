@@ -10,6 +10,10 @@
 void a830HostAbort(std::thread::id thread);
 /* Threads currently waiting (asserted, not yet woken) on event. */
 unsigned a830HostWaiting(void *event);
+/* Calling thread's requested wait intervals, independent of host oversleep. */
+struct A830HostWaitRequests {uint64_t count=0,max_ns=0;};
+void a830HostResetWaitRequests();
+A830HostWaitRequests a830HostWaitRequests();
 /* Thread calls: manual mode runs nothing by itself; a830HostRunCalls runs every pending call whose deadline passed (or all
  * pending ones with ignore_deadline) once, in the caller's thread, and returns how many ran. */
 void a830HostManualCalls(bool manual);
