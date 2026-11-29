@@ -85,19 +85,33 @@ jobs:
           { echo "WORK=$RUNNER_TEMP/ci"; echo "OUT=$RUNNER_TEMP/ci/out"; } >> "$GITHUB_ENV"
       - name: Host tools
         # llvm: NativeGopDisplay's IOMobileFramebuffer declarations come from gen-iomfb-abi.py, which demangles the collection's
-        # mangled symbol names with llvm-cxxfilt. It is only reached once the IOMFB ABI reference step has something to read (the
-        # 27.3 line's own vma2 collection, tooling/ci/with-kernelcache.sh), which is why it went unnoticed before. llvm is
-        # keg-only, so its bin has to go on PATH explicitly.
+        # mangled symbol names with llvm-cxxfilt; PianoTouch uses llvm-nm and PianoVideo stages with llvm-objcopy (a hard
+        # requirement there). Those paths were never reached until the IOMFB ABI reference existed (with-kernelcache.sh supplies the
+        # 27.3 vma2 collection), which is why llvm went unnoticed. It is keg-only, so its bin has to go on PATH explicitly.
+        # dtc: PianoA830's gen-piano-gpu-inputs.py decompiles the boot DT with it (check=True, so it is required).
         run: |
-          brew install gnu-sed llvm 2>&1 | tail -1
+          brew install gnu-sed llvm dtc 2>&1 | tail -1
           echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
           "$(brew --prefix llvm)/bin/llvm-cxxfilt" --version | head -1
+          dtc --version
       # The SoC layer (sm8750.dtsi, and kits/Sm8750Platform which NativeUfs includes as <Sm8750Platform/GccUfs.h>).
       # build-native-ufs.sh finds it through UNIXNU_RESEARCH; without it the kexts stage dies on that include.
       - name: SoC checkout (UniXNU-sm8750-common)
         env:
           UNIXNU_RESEARCH: ${{ runner.temp }}/unixnu-research
         run: python3 scripts/fetch-pins.py --only UniXNU-sm8750-common
+      # out/inputs/piano-boot.dtb: the boot DT every RAM image and boot_a carry, which gen-piano-gpu-inputs.py (PianoA830) and
+      # PianoThermal's check read. It is byte-for-byte the v2 dtb section of the public Ubuntu v1.1.0 release's maintenance RAM
+      # image, so it is fetched from there rather than committed. tooling/repro/boot-dtb.py checks BOTH pins (the maintenance image
+      # and the DTB) and fails closed. Nothing here is Apple's, so it may live in the workspace under out/ (gitignored).
+      - name: Boot DTB (public Ubuntu v1.1.0 maintenance image)
+        run: |
+          mkdir -p out/inputs "$RUNNER_TEMP/v110"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/v110/boot.zip" \
+            "https://github.com/yzddmr6/xiaomipad-8pro-mainline/releases/download/v1.1.0/piano-ubuntu-v1.1.0-boot.zip"
+          unzip -q -j "$RUNNER_TEMP/v110/boot.zip" boot/boot-ram-maintenance.img -d "$RUNNER_TEMP/v110"
+          python3 tooling/repro/boot-dtb.py "$RUNNER_TEMP/v110/boot-ram-maintenance.img" out/inputs/piano-boot.dtb
+          python3 tooling/repro/boot-dtb.py --check out/inputs/piano-boot.dtb
       - name: k27 tree, xnu source, ld-classic
         run: bash tooling/ci/k27-kernel.sh tree xnu ld
       - name: KDK headers
@@ -121,6 +135,16 @@ jobs:
         env:
           # build-native-ufs.sh and build-native-ram-block.sh resolve kits/Sm8750Platform through UNIXNU_RESEARCH.
           UNIXNU_RESEARCH: ${{ runner.temp }}/unixnu-research
+          # The proprietary run-time images are not ours to ship and a runner has none of them. Each kext has a documented
+          # firmware-less path that pins the file's size and SHA-256 and emits size-0 symbols, so the kernel collection still links
+          # and the driver reports the file missing at run time (stage it on a machine that has it before an ESP or RAM image).
+          # PianoKeyboard is the one that would otherwise STOP the build: it requires MCU_Upgrade.bin (Nanosoft's, 83,436 B) with
+          # "no MCU_Upgrade.bin ... PIANO_KEYBOARD_NO_FIRMWARE=1" as the only alternative. PianoA830 and NativeSoftGpu are alike
+          # for the Adreno firmware; every pixel of every one of these is checked by hash, so an absent file cannot slip through
+          # wrong. The boot DTB is NOT one of these: it is public and fetched above.
+          PIANO_KEYBOARD_NO_FIRMWARE: '1'
+          PIANO_GPU_NO_FIRMWARE: '1'
+          PIANO_TOUCH_NO_FIRMWARE: '1'
         run: bash tooling/ci/build-kexts.sh
       - name: Nothing of Apple's in the outputs
         run: |
