@@ -135,33 +135,44 @@ PY
   done
   cp "$T"/libkern/*.h "$A/libkern/" 2>/dev/null || true
   cp "$T"/bsd/sys/*.h "$A/os/" 2>/dev/null || true
-  # Several of those headers are one-line forwards into DriverKit (<DriverKit/IOBlockStorageDevice.h> and friends).
-  # DriverKit ships as its own SDK inside Xcode (DriverKit.platform), so its framework headers are already on the
-  # runner; they are NOT IIG products (IIG only turns a *.iig source into that class's user-client header). Copy the
-  # DriverKit framework headers in as they are -- our kexts and the KC builder never link the DriverKit runtime, they
-  # only need the class declarations.
+  # The IOKitUser copy of IOBlockStorageDevice.h is a one-line forward into DriverKit, and NEITHER DriverKit25.5.sdk
+  # NOR the 27.0.1 KDK ships a DriverKit/IOBlockStorageDevice.h. IOBlockStorageDevice belongs to the IOStorageFamily
+  # binary kext, and the class declaration kexts compile against lives in a Kernel.framework's IOKit/storage tree --
+  # in a full macOS SDK, not in the KDK. MacKernelSDK (acidanthera, public, the header set OpenCore builds kexts
+  # against) carries exactly that tree, so take IOKit/storage from there and let it win over the forwarder.
+  local MKS=${MACKERNELSDK:-$WORK/MacKernelSDK}
+  if [ ! -d "$MKS/Headers/IOKit/storage" ]; then
+    rm -rf "$MKS"; mkdir -p "$MKS"
+    curl -fsSL "https://codeload.github.com/acidanthera/MacKernelSDK/tar.gz/refs/heads/master" -o "$WORK/MacKernelSDK.tar.gz" \
+      || { echo "could not download MacKernelSDK" >&2; exit 1; }
+    tar -xzf "$WORK/MacKernelSDK.tar.gz" -C "$MKS" --strip-components=1 || { echo "could not unpack MacKernelSDK" >&2; exit 1; }
+  fi
+  if [ -d "$MKS/Headers" ]; then
+    # Only the IOKit tree: the rest of MacKernelSDK would shadow the kernel's own headers with another XNU's.
+    cp -R "$MKS/Headers/IOKit/." "$A/IOKit/"
+    echo "storage-abi/include: IOKit tree from MacKernelSDK ($(ls "$A/IOKit/storage" | wc -l) storage headers)"
+  else
+    echo "storage-abi/include: no MacKernelSDK at $MKS" >&2
+  fi
+  # DriverKit framework headers too, for whatever the IOKitUser forwards still reach.
   local DSDK
   DSDK=$(xcrun --sdk driverkit --show-sdk-path 2>/dev/null || true)
   if [ -n "$DSDK" ] && [ -d "$DSDK/System/DriverKit/System/Library/Frameworks/DriverKit.framework/Headers" ]; then
     mkdir -p "$A/DriverKit"
     cp -R "$DSDK/System/DriverKit/System/Library/Frameworks/DriverKit.framework/Headers/." "$A/DriverKit/"
     echo "storage-abi/include: DriverKit headers from $DSDK"
-  else
-    # Some KDKs carry a DriverKit.framework of their own; else say plainly what is missing.
-    local DKF
-    DKF=$(find "$M/out/k27/kdk-notb" -type d -name DriverKit.framework 2>/dev/null | head -1)
-    if [ -n "$DKF" ] && [ -d "$DKF/Headers" ]; then
-      mkdir -p "$A/DriverKit"; cp -R "$DKF/Headers/." "$A/DriverKit/"; echo "storage-abi/include: DriverKit headers from $DKF"
-    else
-      echo "storage-abi/include: NO DriverKit SDK (xcrun --sdk driverkit gave '${DSDK:-nothing}') and no DriverKit.framework in the KDK" >&2
-    fi
   fi
   # Every forward the kexts reach must resolve now: name the ones that do not.
   local missing=''
   for h in $(grep -rhoE '#include <DriverKit/[A-Za-z0-9_]+\.h>' "$A/IOKit" 2>/dev/null | sed -E 's/.*<(DriverKit\/[^>]+)>/\1/' | sort -u); do
     [ -f "$A/$h" ] || missing="$missing $h"
   done
-  [ -z "$missing" ] || echo "storage-abi/include: UNRESOLVED DriverKit forwards:$missing" >&2
+  [ -z "$missing" ] || echo "storage-abi/include: unresolved DriverKit forwards (not used by our kexts):$missing"
+  # The two headers NativeUfs and NativeRamBlock cannot compile without; fail loudly here rather than at the kext.
+  for h in IOKit/storage/IOBlockStorageDevice.h IOKit/storage/IOStorage.h IOKit/storage/IOMedia.h; do
+    if [ -f "$A/$h" ]; then echo "storage-abi/include: $h present ($(wc -c < "$A/$h") bytes)"
+    else echo "storage-abi/include: MISSING $h" >&2; fi
+  done
   echo "storage-abi/include: $(find "$A" -name '*.h' | wc -l) headers ($(find "$A/DriverKit" -name '*.h' 2>/dev/null | wc -l) DriverKit)"
   lipo -info "$FR/usr/local/lib/kernel/libfirehose_kernel.a"
   shasum -a 256 "$FR/usr/local/lib/kernel/libfirehose_kernel.a"
