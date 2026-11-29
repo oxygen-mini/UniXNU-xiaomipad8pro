@@ -27,6 +27,7 @@ bash tooling/ci/with-kernelcache.sh bash -c '
   [ -f "$K" ] || { echo "prepare-k27-tree.sh gave no kernel" >&2; exit 1; }
   cp "$K" "$OUT/kernel-k273-native.macho"
   PIANO_K27_TREE=$T K27_KERNEL=$K KC_BASE=$K273_KC KC_BUILDER=k27/kc-build273-piano.py PIANO_ADT_IDENTITY=configs/k273-adt.toml \
+    IOMFB_ABI_REFERENCE_KC=$K273_KC_VMA2 \
     PIANO_STOP_AFTER=kexts bash tooling/k27/build-native-image.sh
 '
 # our objects only (out/native-kexts/NAME/*.o, no generated headers or host-test outputs) and the descriptors; nothing of the

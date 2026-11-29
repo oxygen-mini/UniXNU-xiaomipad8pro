@@ -4,7 +4,8 @@
 # simulation of WindowServer, the family's swaps, the GPU fences and the copy thread), then the objects in
 # out/native-kexts/NativeGopDisplay for tooling/k27/kext/NativeGopDisplay.json.
 #   environment: PIANO_K27_TREE (the k27 tree, read only), K27_OBJ (default k27-native-obj), KC_BASE (default $PIANO_K27_TREE/out/kc/kc27.bin),
-#                LLVM_BIN (where llvm-cxxfilt is), CXX (host compiler for the tests, default c++)
+#                IOMFB_ABI_REFERENCE_KC (the collection the declarations come from when KC_BASE has no AppleParavirtDisplay; default
+#                the same kc27.bin), LLVM_BIN (where llvm-cxxfilt is), CXX (host compiler for the tests, default c++)
 # The IOMobileFramebuffer class declarations are generated from the collection the KC is built from (the k27 tree's
 # scripts/gen-iomfb-abi.py, which reads the 100 MB KC: about 2 minutes), so the subclass's layout and vtable diversities are that
 # collection's. The header is cached in out/k27/iomfb-abi/, keyed by the KC's SHA-256.
@@ -21,8 +22,9 @@ CACHE=$D/out/k27/iomfb-abi/$(shasum -a 256 "$KC_BASE" | cut -c1-16)
 # The family layout the driver's offsets are for (NativeGopDisplay.cpp NATIVE_GOP_IOMFB_ABI): 1, the 27.0.1 vma2 collection's;
 # 2, the 27.3 mac17j collection's (IOMobileFramebufferLegacy 9120 bytes, IOMFBSwapIORequest 4056; tooling/k273/diff-field-offsets.py).
 # A collection without AppleParavirtDisplay (a Mac's: no IOMobileFramebufferLegacy subclass names the pure virtual slots) takes the
-# declarations generated from IOMFB_ABI_REFERENCE_KC (default the k27 tree's kc27.bin) once tooling/k273/check-family-abi.py has
-# found the classes' vtables the same there, with the target's instance size.
+# declarations generated from IOMFB_ABI_REFERENCE_KC (default the k27 tree's kc27.bin, the 27.0.1 vma2 collection; CI passes the
+# 27.3 line's own kernelcache.release.vma2 there, tooling/ci/with-kernelcache.sh) once tooling/k273/check-family-abi.py has found the
+# classes' vtables the same there, with the target's instance size (or the reference's, when the two lines are the same).
 if [ ! -f "$CACHE/IOMobileFramebufferABI.h" ] || [ ! -f "$CACHE/abi" ]; then
   mkdir -p "$CACHE"
   if python3 "$K/scripts/kc-vtable.py" "$KC_BASE" AppleParavirtDisplay > /dev/null 2>&1; then
@@ -35,11 +37,19 @@ if [ ! -f "$CACHE/IOMobileFramebufferABI.h" ] || [ ! -f "$CACHE/abi" ]; then
       || { cat "$CACHE/abi-check.txt" >&2; echo "Error: the IOMobileFramebuffer vtables of $KC_BASE are not $REF's" >&2; exit 1; }
     SIZES=$(awk '$1 == "size" {printf "%s:%s:%s ", $2, $3, $4}' "$CACHE/abi-check.txt")
     case " $SIZES " in
-      *" IOMobileFramebuffer:144:144 IOMobileFramebufferLegacy:7640:9120 IOMFBSwapIORequest:3400:4056 "*) ABI=2 ;;
+      *" IOMobileFramebuffer:144:144 IOMobileFramebufferLegacy:7640:9120 IOMFBSwapIORequest:3400:4056 "*)
+        # The 27.0.1 vma2 reference: its classes are smaller than mac17j's, so the generated header's instance size is replaced.
+        ABI=2; RESIZE=1 ;;
+      *" IOMobileFramebuffer:144:144 IOMobileFramebufferLegacy:9120:9120 IOMFBSwapIORequest:4056:4056 "*)
+        # A reference of the 27.3 line itself (kernelcache.release.vma2, the vma2macosap identity): same instance sizes as the target,
+        # so its declarations are used as they are. CI takes this path (tooling/ci/with-kernelcache.sh), since a runner has no
+        # 27.0.1 collection.
+        ABI=2; RESIZE=0 ;;
       *) echo "Error: no NativeGopDisplay offsets for this IOMobileGraphicsFamily layout ($SIZES)" >&2; exit 1 ;;
     esac
     python3 "$K/scripts/gen-iomfb-abi.py" "$REF" "$CACHE/IOMobileFramebufferABI.h.ref"
-    sed -e 's/0x1dd8/0x23a0/g' "$CACHE/IOMobileFramebufferABI.h.ref" > "$CACHE/IOMobileFramebufferABI.h"
+    if [ "${RESIZE:-1}" = 1 ]; then sed -e 's/0x1dd8/0x23a0/g' "$CACHE/IOMobileFramebufferABI.h.ref" > "$CACHE/IOMobileFramebufferABI.h"
+    else cp "$CACHE/IOMobileFramebufferABI.h.ref" "$CACHE/IOMobileFramebufferABI.h"; fi
     grep -q 'sizeof(IOMobileFramebufferLegacy) == 0x23a0' "$CACHE/IOMobileFramebufferABI.h" || { echo "Error: instance size not replaced" >&2; exit 1; }
     echo $ABI > "$CACHE/abi"
   fi
