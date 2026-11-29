@@ -150,7 +150,14 @@ PY
   if [ -d "$MKS/Headers" ]; then
     # Only the IOKit tree: the rest of MacKernelSDK would shadow the kernel's own headers with another XNU's.
     cp -R "$MKS/Headers/IOKit/." "$A/IOKit/"
-    echo "storage-abi/include: IOKit tree from MacKernelSDK ($(ls "$A/IOKit/storage" | wc -l) storage headers)"
+    # Availability.h too. IOService.h does `#include <Availability.h>`, and every availability guard in the IOKit
+    # headers (`#if __MAC_OS_X_VERSION_MIN_REQUIRED >= __MAC_10_11` around doSynchronize and friends) depends on it.
+    # Without it those macros are undefined, the guard is false, and a kext's `override` on such a method is rejected
+    # with "only virtual member functions can be marked 'override'". The kernel's own IOKitUser copy of IOService.h is
+    # a forwarder, so this never came up while only the kernel was built.
+    cp "$MKS"/Headers/Availability*.h "$A/" 2>/dev/null || true
+    echo "storage-abi/include: IOKit tree from MacKernelSDK ($(ls "$A/IOKit/storage" | wc -l) storage headers,"
+    echo "                    $(ls "$A"/Availability*.h 2>/dev/null | wc -l) Availability headers)"
   else
     echo "storage-abi/include: no MacKernelSDK at $MKS" >&2
   fi
