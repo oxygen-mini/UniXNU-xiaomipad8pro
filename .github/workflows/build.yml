@@ -84,7 +84,14 @@ jobs:
           # work and outputs outside the workspace (and outside every cache and artifact path but the explicit uploads below)
           { echo "WORK=$RUNNER_TEMP/ci"; echo "OUT=$RUNNER_TEMP/ci/out"; } >> "$GITHUB_ENV"
       - name: Host tools
-        run: brew install gnu-sed 2>&1 | tail -1
+        # llvm: NativeGopDisplay's IOMobileFramebuffer declarations come from gen-iomfb-abi.py, which demangles the collection's
+        # mangled symbol names with llvm-cxxfilt. It is only reached once the IOMFB ABI reference step has something to read (the
+        # 27.3 line's own vma2 collection, tooling/ci/with-kernelcache.sh), which is why it went unnoticed before. llvm is
+        # keg-only, so its bin has to go on PATH explicitly.
+        run: |
+          brew install gnu-sed llvm 2>&1 | tail -1
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          "$(brew --prefix llvm)/bin/llvm-cxxfilt" --version | head -1
       # The SoC layer (sm8750.dtsi, and kits/Sm8750Platform which NativeUfs includes as <Sm8750Platform/GccUfs.h>).
       # build-native-ufs.sh finds it through UNIXNU_RESEARCH; without it the kexts stage dies on that include.
       - name: SoC checkout (UniXNU-sm8750-common)
