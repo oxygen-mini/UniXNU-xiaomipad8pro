@@ -9,6 +9,7 @@
 #include "NativeAdrenoMemory.h"
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <thread>
@@ -127,8 +128,31 @@ static unsigned together()
     clean();
     return good;
 }
-/* The micro-benchmark: BoAlloc's allocation path (descriptor, wiring, physical walk, view) at 1 us of wiring per 4 KiB page. */
-static void bench(unsigned ns)
+/* A rendezvous proves the four prepares overlap even on a single-core or busy CI host. A serial implementation cannot
+ * reach the fourth arrival, so it fails after the bounded wait rather than passing on a favourable timing sample. */
+static void overlappingPrepare()
+{
+    static std::mutex mutex;
+    static std::condition_variable changed;
+    static std::atomic<unsigned> arrived{0};
+    arrived=0;
+    fixture.mode=ScatterUnlessContiguous;
+    native_adreno_wire_workers=3;
+    fixture.prepare_hook=+[] {
+        std::unique_lock<std::mutex> lock(mutex);
+        ++arrived;
+        changed.notify_all();
+        CHECK(changed.wait_for(lock,std::chrono::seconds(5),[] {return arrived==4;}));
+    };
+    {
+        NativeAdrenoMemory m;
+        OK(!m.allocateUser(4u<<20,40,4u<<20,true) && m.partCount()==4 && arrived==4 && spansCover(m));
+        OK(!m.release());
+    }
+    clean();
+}
+/* Timing qualification is opt-in (--bench): cloud runner CPU scheduling cannot guarantee a speedup ratio. */
+static void bench(unsigned ns,bool requireSpeedup)
 {
     fixture.mode=ScatterUnlessContiguous;fixture.prepare_ns_per_page=ns;
     const size_t sizes[]={size_t(1)<<20,size_t(4)<<20,size_t(16)<<20,size_t(64)<<20};
@@ -151,7 +175,7 @@ static void bench(unsigned ns)
         const double pages=double(bytes/4096);
         std::printf("BENCH wiring %u ns/page, %4zu MiB: serial %.2f ms (%.3f us/page), 3 workers + caller %.2f ms (%.3f us/page), %.2fx\n",ns,
             bytes>>20,ms[0],1000*ms[0]/pages,ms[1],1000*ms[1]/pages,ms[0]/ms[1]);
-        if(ns && bytes>=(size_t(16)<<20))CHECK(ms[0]/ms[1]>=1.8);   /* the parts are wired at the same time */
+        if(requireSpeedup && ns && bytes>=(size_t(16)<<20))CHECK(ms[0]/ms[1]>=1.8);
     }
     fixture.prepare_ns_per_page=0;
     clean();
@@ -161,12 +185,14 @@ int main(int argc,char **argv)
 {
     layouts();
     const unsigned both=together();
+    overlappingPrepare();
     const bool full=argc>1 && !strcmp(argv[1],"--bench");
-    bench(0);      /* our own path alone: descriptors, the physical walk, the view */
-    bench(1000);   /* with the tablet's wiring cost */
-    if(full)bench(3000);
+    bench(0,false);      /* our own path alone: descriptors, the physical walk, the view */
+    bench(1000,full);   /* with the tablet's wiring cost */
+    if(full)bench(3000,true);
     std::printf("PASS: split user BOs (GPU-PAGED P1b): %u checks: no workers = one named entry; >= 1 MiB in up to workers+1 parts on 64 KiB "
         "boundaries, spans in order over every byte, one IOMultiMemoryDescriptor view holding every part, released whole; a failed part "
-        "fails the BO and leaves nothing; %u BOs from 4 threads at once; at 1 us per page 16 and 64 MiB wire >= 1.8x faster split\n",checks,both);
+        "fails the BO and leaves nothing; %u BOs from 4 threads at once; four prepares overlap (bounded rendezvous); timing reported\n",checks,both);
+    if(full)std::puts("PERF PASS: 16 and 64 MiB wire >= 1.8x faster split at 1 and 3 us per page");
     return 0;
 }

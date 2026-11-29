@@ -41,6 +41,7 @@ struct MemoryFixture {
     /* UniXNU-piano (GPU-PAGED P1b): prepare() of a pageable object spends this long per 4 KiB page (the tablet's wiring is 0.5-3 us per
      * page); prepare call number prepare_fail_at (1-based, all objects) fails. prepare() may run on several threads at once. */
     unsigned prepare_ns_per_page=0,prepare_fail_at=0,prepare_calls=0;
+    void (*prepare_hook)()=nullptr;   /* called outside the fixture lock to prove concurrent wiring without timing ratios */
     unsigned multi_created=0,multi_live=0;
     IOReturn cpu_status=kIOReturnSuccess;
     SegmentMode mode=Contiguous;
@@ -102,6 +103,7 @@ public:
             std::lock_guard<std::recursive_mutex> guard(lock());
             ++fixture.prepared;fail=fixture.prepare_fail || (fixture.prepare_fail_at && ++fixture.prepare_calls==fixture.prepare_fail_at);
         }
+        if(fixture.prepare_hook && vm_object)fixture.prepare_hook();
         if(fixture.prepare_ns_per_page && vm_object) {   /* the wiring's time, busy (it is CPU work on the tablet) */
             const auto until=std::chrono::steady_clock::now()+std::chrono::nanoseconds(uint64_t(fixture.prepare_ns_per_page)*(bytes/4096));
             while(std::chrono::steady_clock::now()<until) {}

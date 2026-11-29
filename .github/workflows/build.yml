@@ -131,11 +131,6 @@ jobs:
         run: bash tooling/ci/k27-kernel.sh fakeroot
       - name: Platform libraries and the kernel
         run: bash tooling/ci/k27-kernel.sh platform kernel
-      # The kernel's compile recipes (the two JSON records build-native-kext.py reads) go out with the generated
-      # headers, so the kexts can be built ANYWHERE: this runner's Xcode is not needed for them, only these records
-      # and the headers they point at. All text; no Apple binary leaves the runner.
-      - name: Kernel recipes for an offline kext build
-        run: bash tooling/ci/export-kext-recipes.sh
       - name: Kexts (the kernelcache member only, deleted afterwards)
         env:
           # build-native-ufs.sh and build-native-ram-block.sh resolve kits/Sm8750Platform through UNIXNU_RESEARCH.
@@ -183,7 +178,6 @@ jobs:
             ${{ runner.temp }}/ci/out/piano-kexts.tar.gz
             ${{ runner.temp }}/ci/out/SHA256SUMS
             ${{ runner.temp }}/ci/out/BUILD-INFO.txt
-            ${{ runner.temp }}/ci/out/kext-recipes.tar.gz
           retention-days: 14
       - name: Remove the KDK copy and every leftover input
         if: always()
