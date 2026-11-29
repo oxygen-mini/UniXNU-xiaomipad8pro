@@ -57,6 +57,16 @@ WireBatch *wireHead;
 unsigned wireThreads;
 #ifdef ADRENO830_HOST_TEST
 std::mutex wireMutex;std::condition_variable wireCv;
+bool wireStopping;
+std::thread wireWorkerThreads[NativeAdrenoWireMaxWorkers];
+/* Host executables must join the simulated kernel workers before wireCv is destroyed. The real kernel workers remain
+ * persistent; this lifetime handling exists only in ADRENO830_HOST_TEST. */
+struct WireHostShutdown {
+    ~WireHostShutdown() {
+        {std::lock_guard<std::mutex> lock(wireMutex);wireStopping=true;wireCv.notify_all();}
+        for(auto &thread:wireWorkerThreads)if(thread.joinable())thread.join();
+    }
+} wireHostShutdown;
 struct WireLocked {std::unique_lock<std::mutex> l{wireMutex};};
 void wireWaitLocked(WireLocked &w) {wireCv.wait(w.l);}
 void wireWakeLocked() {wireCv.notify_all();}
@@ -129,6 +139,9 @@ void wireWorkerLoop()
     applied=wireApplyPriority(applied);
     WireLocked w;
     for(;;) {
+#ifdef ADRENO830_HOST_TEST
+        if(wireStopping)return;
+#endif
         WireBatch *b=wireOpen();
         if(!b) {wireWaitLocked(w);continue;}
         if(wireWanted()!=applied) {
@@ -155,7 +168,7 @@ void wireStart(unsigned wanted)
         if(have>=wanted)return;
         if(!__atomic_compare_exchange_n(&wireThreads,&have,have+1,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))continue;
 #ifdef ADRENO830_HOST_TEST
-        std::thread(wireWorkerLoop).detach();
+        wireWorkerThreads[have]=std::thread(wireWorkerLoop);
 #else
         thread_t thread=nullptr;
         if(kernel_thread_start(wireWorkerMain,nullptr,&thread)!=KERN_SUCCESS) {__atomic_fetch_sub(&wireThreads,1u,__ATOMIC_ACQ_REL);return;}

@@ -24,3 +24,11 @@ kernel/kext job: its header archive conflicts with that job's explicit binary-on
 output contract. The exporter remains available separately. The cloud build is
 for kernel and driver objects; firmware-less objects alone do not qualify a tablet
 boot image.
+
+The host simulation now owns and joins its wiring workers at process shutdown.
+Previously those threads were detached and continued waiting on a global condition
+variable while its destructor ran. The shutdown path is compiled only with
+`ADRENO830_HOST_TEST`; the kernel workers and wiring policy are unchanged. Both
+portable ASan/UBSan profiles passed with ordinary process teardown, without the
+previous host-only successful `_Exit` workaround, and the serial negative control
+still failed at the bounded rendezvous. macOS runner validation remains required.
