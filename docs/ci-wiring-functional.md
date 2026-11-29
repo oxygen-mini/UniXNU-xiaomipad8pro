@@ -32,3 +32,11 @@ variable while its destructor ran. The shutdown path is compiled only with
 portable ASan/UBSan profiles passed with ordinary process teardown, without the
 previous host-only successful `_Exit` workaround, and the serial negative control
 still failed at the bounded rendezvous. macOS runner validation remains required.
+
+The full diagnostic run 46235599431 identified a separate scheduling assertion in
+`test_a830fence`: a single host sleep can cross a 40 ms deadline, so requiring two
+completed slices is unreliable. The test now records requested wait intervals
+and verifies the 16 ms cap directly. Polling peers complete after observed timeout
+slices, rather than an assumed 5 ms scheduling window, with the 1 ms polling cap
+also checked directly. Production fence code is unchanged. Targeted macOS run
+46237237221 passed both upstream and ADRENO830_MACOS profiles.
