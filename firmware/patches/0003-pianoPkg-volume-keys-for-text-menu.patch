@@ -1,0 +1,19 @@
+diff --git a/uefi/pianoPkg/Library/KeypadDeviceLib/KeypadDeviceLib.c b/uefi/pianoPkg/Library/KeypadDeviceLib/KeypadDeviceLib.c
+--- a/uefi/pianoPkg/Library/KeypadDeviceLib/KeypadDeviceLib.c
++++ b/uefi/pianoPkg/Library/KeypadDeviceLib/KeypadDeviceLib.c
+@@ -257,12 +257,12 @@ KeypadDeviceReset (KEYPAD_DEVICE_PROTOCOL *This)
+ {
+-  // Volume keys move along a row (Visor's icons), as Left and Right.
++  // UniXNULib's text menu uses Up/Down; Right confirms the current entry.
+   LibKeyInitializeKeyContext (&KeyContextVolumeUp.EfiKeyContext);
+-  KeyContextVolumeUp.EfiKeyContext.KeyData.Key.ScanCode   = SCAN_LEFT;
++  KeyContextVolumeUp.EfiKeyContext.KeyData.Key.ScanCode   = SCAN_UP;
+ 
+   LibKeyInitializeKeyContext (&KeyContextVolumeDown.EfiKeyContext);
+-  KeyContextVolumeDown.EfiKeyContext.KeyData.Key.ScanCode = SCAN_RIGHT;
++  KeyContextVolumeDown.EfiKeyContext.KeyData.Key.ScanCode = SCAN_DOWN;
+ 
+   LibKeyInitializeKeyContext (&KeyContextPower.EfiKeyContext);
+   KeyContextPower.EfiKeyContext.KeyData.Key.UnicodeChar   = CHAR_CARRIAGE_RETURN;
+ 
+   return EFI_SUCCESS;
